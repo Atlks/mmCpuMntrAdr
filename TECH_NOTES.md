@@ -27,27 +27,41 @@ $env:ANDROID_HOME = "...Android\Sdk"
 
 ## 2. CPU 占用采集
 
-### 原理
-读 `/proc/stat` 第一行 `cpu`，字段为 user/nice/system/idle/iowait/irq/softirq/steal...。
-两次采样求差值：
+### 关键结论：`/proc/stat` 在 MIUI 上被 SELinux 禁止
+用 `run-as com.example.cpumonitr cat /proc/stat`（以 App 的 SELinux 上下文）实测 → **`Permission denied`**；而 shell 身份能正常读到 `cpu ...` 行。
+即高版本 Android/MIUI 的 SELinux 域 `untrusted_app` 不允许读 `/proc/stat`，原实现 `File("/proc/stat").readLines()` 抛异常被 catch 吞掉 → **CPU 恒为 0%**。
+
+### 数据源可读性实测（App 上下文）
+| 路径 | App 可读 | 说明 |
+|------|---------|------|
+| `/proc/stat` | ❌ Permission denied | SELinux 拦截 |
+| `/proc/loadavg` | ❌ | 同样被禁 |
+| `/sys/devices/system/cpu/online` | ✅ `0-7` | 在线核心范围 |
+| `/sys/.../cpuN/cpufreq/scaling_cur_freq` | ✅ | 当前频率(kHz) |
+| `/sys/.../cpuN/cpufreq/scaling_max_freq` | ❌ | 被禁 |
+| `/sys/.../cpuN/cpufreq/stats/time_in_state` | ✅ | **各频率档累计驻留时间(µs)** ← 采用 |
+
+### 最终方案：per-core `time_in_state` 差值法
+`time_in_state` 每行 `频率 驻留时间`，是各频率档的累计时长。两次采样求差值：
 ```
-total = Σ 所有字段
-idle  = idle + iowait
-usage = (Δtotal - Δidle) / Δtotal * 100
+对每个在线核 c:
+    total   = Σ 各档驻留时间
+    minFreq = 最低频率档 → 其驻留时间 ≈ idle（核心空闲降频到最低档）
+    Δtotal_c = total - lastTotal[c]
+    Δidle_c  = minTime - lastIdle[c]
+usage = (ΣΔtotal - ΣΔidle) / ΣΔtotal * 100
 ```
-`lastTotalCpu / lastIdleCpu` 用 object 单例字段跨调用保存。
+- `lastCpuTotal / lastCpuIdle` 用 `HashMap<Int,Long>` 按核保存。
+- 在线核解析 `/sys/.../online`（支持 `0-7`、`0-3,5-7` 形式）。
+- 首次调用得到开机以来平均，2 秒后进入实时值。
+- 局限：低频忙碌会被计入 idle，故占用率略偏低；但能真实反映负载变化，远优于恒 0。
+
+### 验证
+真机 CPU 实时变化（88.9%→98.8%，因 adb/uiautomator 操作本身耗 CPU，空闲会回落），不再恒 0。
 
 ### 踩坑
-- **`RandomAccessFile.readLines()` 不存在** → 改用 `java.io.File("/proc/stat").readLines()`。
-- **CPU 恒为 0% 排查方向**：
-  1. 高版本 Android 对 `/proc/stat` 有 SELinux 限制，非特权进程可能读到受限/归零数据。
-  2. 空闲时 `Δbusy` 本就接近 0，属正常低值。
-  3. `MainActivity` 与 `MonitorService` 交替调用同一单例，采样间隔不固定。
-  - 诊断手段：在 `getCpuUsage()` 内 `Log.d` 打印 `line / total / idle / Δtotal / Δidle / usage`，`adb logcat -d -s CPUDBG` 观察原始数据是否为真实值。
-
-### 备选方案（若 /proc/stat 受限）
-- 遍历 `/proc/stat` 各核心行 `cpu0..cpuN` 分别计算再平均。
-- 读 `/proc/self/stat` 仅得本进程占用，不能代表整机（不适用）。
+- **`RandomAccessFile.readLines()` 不存在** → 改 `java.io.File(...).readLines()`。
+- **CPU 恒 0 排查**：`run-as` 读 `/proc/stat` 确认 SELinux 拦截 → 换 `time_in_state`。
 
 ---
 
@@ -100,6 +114,21 @@ object StatusBarIconFactory {
     }
 }
 ```
+
+### 方案 B 的 MIUI 限制（实测）
+`dumpsys notification` 确认系统已接受动态图标 `Icon(typ=BITMAP size=156x49)`，但 **MIUI 不渲染第三方服务通知的状态栏图标**（即使 `IMPORTANCE_LOW`）。结论：方案 B 在原生 Android 自动排列生效，在小米上被屏蔽。
+
+### 找空位算法（Auto Position，方案 A 增强）
+普通 App 运行时截屏只能用 `MediaProjection`（需用户授权录屏，Android 14 还要 `FOREGROUND_SERVICE_MEDIA_PROJECTION` + 服务声明 `mediaProjection` 类型）。
+流程：`MainActivity` 发起授权 → 把 `resultCode/data` 连同挖孔区间传给 `MonitorService` → 服务 `createVirtualDisplay` 截一帧 → `autoPosition(bitmap, exLeft, exRight)`：
+- 取状态栏高度那一带，逐列算最大亮度 `colMax[x]`。
+- 连续 `colMax < 阈值(90)`（黑底）的区间即空位，要求长度 ≥ 文字宽 + 边距。
+- **避开摄像头挖孔**：挖孔在截屏里是纯黑，会被误判为空位。故从 `DisplayCutout.boundingRects` 取挖孔水平区间 `[exLeft,exRight]`，扫描时把该带强制视为"有内容"断开连续区，从而不会落到挖孔上。
+
+### overlay 交互
+- 手指拖动：`OnTouchListener` 改 `params.x` + `updateViewLayout`，`ACTION_UP` 存 `SharedPreferences("overlay_prefs")`。
+- App 内滑杆 `◀ SeekBar ▶`：滑杆设绝对 x，按钮 ±60px 微调。
+- 默认位置：避开中心挖孔带（放挖孔右侧，放不下则左侧）。
 
 ---
 

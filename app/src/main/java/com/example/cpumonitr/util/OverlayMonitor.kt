@@ -2,22 +2,32 @@ package com.example.cpumonitr.util
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import kotlin.math.abs
 
 class OverlayMonitor(private val context: Context) {
 
     private var wm: WindowManager? = null
     private var tv: TextView? = null
+    private var lp: WindowManager.LayoutParams? = null
     private var showing = false
 
+    private val prefs
+        get() = context.getSharedPreferences("overlay_prefs", Context.MODE_PRIVATE)
+
     companion object {
+        private const val KEY_X = "overlay_x"
+
         fun hasPermission(context: Context): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 Settings.canDrawOverlays(context)
@@ -69,23 +79,26 @@ class OverlayMonitor(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val lp = WindowManager.LayoutParams(
+        val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             statusBarHeight(),
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
-        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        lp.x = 0
-        lp.y = 0
+        params.gravity = Gravity.TOP or Gravity.START
+        params.y = 0
+        params.x = prefs.getInt(KEY_X, -1)
+        lp = params
+
+        setupDrag(view, params)
 
         try {
-            wm?.addView(view, lp)
+            wm?.addView(view, params)
             showing = true
+            if (params.x < 0) centerHorizontally()
         } catch (e: Exception) {
             android.util.Log.e("OverlayMonitor", "addView failed", e)
             tv = null
@@ -93,9 +106,108 @@ class OverlayMonitor(private val context: Context) {
         }
     }
 
+    private fun measureTextWidth(): Int {
+        val v = tv ?: return 0
+        v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        return v.measuredWidth
+    }
+
+    private fun centerHorizontally() {
+        val sw = context.resources.displayMetrics.widthPixels
+        val x = (sw - measureTextWidth()) / 2
+        moveTo(x, save = false)
+    }
+
+    private fun moveTo(x: Int, save: Boolean) {
+        val p = lp ?: return
+        p.x = x
+        try {
+            wm?.updateViewLayout(tv, p)
+        } catch (e: Exception) {
+        }
+        if (save) prefs.edit().putInt(KEY_X, x).apply()
+    }
+
+    private fun setupDrag(view: View, params: WindowManager.LayoutParams) {
+        var startParamX = 0f
+        var startRawX = 0f
+        view.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startParamX = params.x.toFloat()
+                    startRawX = ev.rawX
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val nx = (startParamX + (ev.rawX - startRawX)).toInt()
+                    params.x = nx
+                    try {
+                        wm?.updateViewLayout(view, params)
+                    } catch (e: Exception) {
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    prefs.edit().putInt(KEY_X, params.x).apply()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     fun update(text: String) {
         val v = tv ?: return
-        v.post { v.text = text }
+        v.post {
+            v.text = text
+            if (prefs.getInt(KEY_X, -1) < 0) centerHorizontally()
+        }
+    }
+
+    fun autoPosition(screen: Bitmap, excludeLeft: Int = 0, excludeRight: Int = 0) {
+        if (!showing) return
+        val bandH = statusBarHeight()
+        val needW = measureTextWidth() + 12
+        val gap = findGap(screen, bandH, needW, excludeLeft, excludeRight)
+        if (gap >= 0) moveTo(gap, save = true)
+    }
+
+    private fun findGap(
+        bmp: Bitmap, bandH: Int, needW: Int,
+        ex0: Int, ex1: Int
+    ): Int {
+        val w = bmp.width
+        val h = minOf(bandH, bmp.height)
+        val colMax = IntArray(w)
+        for (x in 0 until w) {
+            var maxLum = 0
+            var y = 0
+            while (y < h) {
+                val c = bmp.getPixel(x, y)
+                val lum = (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100
+                if (lum > maxLum) maxLum = lum
+                y += 2
+            }
+            colMax[x] = maxLum
+        }
+        val thresh = 90
+        var bestStart = -1
+        var bestLen = 0
+        var curStart = -1
+        for (x in 0 until w) {
+            val inHole = ex1 > ex0 && x in ex0..ex1
+            if (!inHole && colMax[x] < thresh) {
+                if (curStart < 0) curStart = x
+                val len = x - curStart + 1
+                if (len > bestLen) {
+                    bestLen = len
+                    bestStart = curStart
+                }
+            } else {
+                curStart = -1
+            }
+        }
+        return if (bestLen >= needW) bestStart else -1
     }
 
     fun hide() {
@@ -105,6 +217,7 @@ class OverlayMonitor(private val context: Context) {
         } catch (e: Exception) {
         }
         tv = null
+        lp = null
         showing = false
     }
 }

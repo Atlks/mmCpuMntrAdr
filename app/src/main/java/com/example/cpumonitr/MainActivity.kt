@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,11 +21,18 @@ import com.example.cpumonitr.util.SystemMonitor
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var projectionManager: MediaProjectionManager
+
+    companion object {
+        private const val REQ_PROJECTION = 2001
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
         requestNotificationPermission()
         requestIgnoreBatteryOptimization()
@@ -52,6 +60,50 @@ class MainActivity : AppCompatActivity() {
             }
             binding.btnOverlay.postDelayed({ updateStatus() }, 300)
         }
+
+        binding.btnAuto.setOnClickListener {
+            if (!MonitorService.isRunning) {
+                MonitorService.start(this)
+            }
+            if (!OverlayMonitor.hasPermission(this)) {
+                OverlayMonitor.requestPermission(this)
+                return@setOnClickListener
+            }
+            try {
+                startActivityForResult(projectionManager.createScreenCaptureIntent(), REQ_PROJECTION)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PROJECTION && resultCode == RESULT_OK && data != null) {
+            val range = cutoutRange()
+            MonitorService.autoPosition(this, resultCode, data, range.first, range.second)
+        }
+    }
+
+    private fun statusBarHeightPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id)
+        else (24 * resources.displayMetrics.density).toInt()
+    }
+
+    private fun cutoutRange(): Pair<Int, Int> {
+        val insets = window.decorView.rootWindowInsets ?: return Pair(0, 0)
+        val cutout = insets.displayCutout ?: return Pair(0, 0)
+        val band = statusBarHeightPx()
+        var left = Int.MAX_VALUE
+        var right = Int.MIN_VALUE
+        for (rect in cutout.boundingRects) {
+            if (rect.top <= band) {
+                left = minOf(left, rect.left)
+                right = maxOf(right, rect.right)
+            }
+        }
+        return if (left == Int.MAX_VALUE) Pair(0, 0) else Pair(left, right)
     }
 
     override fun onResume() {

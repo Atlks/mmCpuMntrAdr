@@ -7,6 +7,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -18,6 +24,8 @@ import com.example.cpumonitr.util.KeepAliveHelper
 import com.example.cpumonitr.util.OverlayMonitor
 import com.example.cpumonitr.util.StatusBarIconFactory
 import com.example.cpumonitr.util.SystemMonitor
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class MonitorService : Service() {
 
@@ -28,9 +36,29 @@ class MonitorService : Service() {
         const val KEY_OVERLAY = "show_in_status_bar"
         const val ACTION_SET_OVERLAY = "com.example.cpumonitr.SET_OVERLAY"
         const val EXTRA_ENABLE = "enable"
+        const val ACTION_AUTO_POSITION = "com.example.cpumonitr.AUTO_POSITION"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        const val EXTRA_EX_LEFT = "ex_left"
+        const val EXTRA_EX_RIGHT = "ex_right"
         var isRunning = false
             private set
         var explicitStop = false
+
+        fun autoPosition(context: Context, resultCode: Int, data: Intent, exLeft: Int, exRight: Int) {
+            val intent = Intent(context, MonitorService::class.java).apply {
+                action = ACTION_AUTO_POSITION
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, data)
+                putExtra(EXTRA_EX_LEFT, exLeft)
+                putExtra(EXTRA_EX_RIGHT, exRight)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
 
         fun setOverlay(context: Context, enable: Boolean) {
             setStatusBarEnabled(context, enable)
@@ -97,6 +125,16 @@ class MonitorService : Service() {
         if (intent?.action == ACTION_SET_OVERLAY) {
             val en = intent.getBooleanExtra(EXTRA_ENABLE, true)
             if (en) overlay?.show() else overlay?.hide()
+        } else if (intent?.action == ACTION_AUTO_POSITION) {
+            if (!isStatusBarEnabled(this)) overlay?.show()
+            val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            val exL = intent.getIntExtra(EXTRA_EX_LEFT, 0)
+            val exR = intent.getIntExtra(EXTRA_EX_RIGHT, 0)
+            @Suppress("DEPRECATION")
+            val data: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            if (data != null) {
+                Thread { captureAndPosition(code, data, exL, exR) }.start()
+            }
         } else if (isStatusBarEnabled(this)) {
             overlay?.show()
         }
@@ -190,6 +228,65 @@ class MonitorService : Service() {
             }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun captureAndPosition(resultCode: Int, data: Intent, exLeft: Int, exRight: Int) {
+        try {
+            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = mgr.getMediaProjection(resultCode, data) ?: return
+            val metrics = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager)
+                .defaultDisplay.getRealMetrics(metrics)
+            val w = metrics.widthPixels
+            val h = metrics.heightPixels
+            val dpi = metrics.densityDpi
+
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            val latch = CountDownLatch(1)
+            var captured: Bitmap? = null
+            reader.setOnImageAvailableListener({ r ->
+                val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    val plane = image.planes[0]
+                    val buffer = plane.buffer
+                    val pixelStride = plane.pixelStride
+                    val rowStride = plane.rowStride
+                    val rowPadding = rowStride - pixelStride * w
+                    val bmp = Bitmap.createBitmap(
+                        w + rowPadding / pixelStride, h, Bitmap.Config.ARGB_8888
+                    )
+                    bmp.copyPixelsFromBuffer(buffer)
+                    captured = Bitmap.createBitmap(bmp, 0, 0, w, h)
+                } catch (e: Exception) {
+                    android.util.Log.e("MonitorService", "frame parse failed", e)
+                } finally {
+                    image.close()
+                    latch.countDown()
+                }
+            }, Handler(Looper.getMainLooper()))
+
+            var display: VirtualDisplay? = null
+            try {
+                display = projection.createVirtualDisplay(
+                    "cap", w, h, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    reader.surface, null, null
+                )
+                latch.await(2, TimeUnit.SECONDS)
+            } finally {
+                display?.release()
+                projection.stop()
+                reader.close()
+            }
+
+            val bmp = captured
+            if (bmp != null) {
+                overlay?.autoPosition(bmp, exLeft, exRight)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("MonitorService", "capture failed", e)
         }
     }
 

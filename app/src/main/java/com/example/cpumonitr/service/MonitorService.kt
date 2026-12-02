@@ -207,7 +207,7 @@ class MonitorService : Service() {
         val notification = buildNotification(content, subText, "C$cpuStr M$memStr")
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIFICATION_ID, notification)
-        overlay?.update("CPU:$cpuStr  MEM:$memStr")
+        overlay?.update("C$cpuStr M$memStr")
     }
 
     private fun buildNotification(content: String, subText: String? = null, iconText: String = "--"): Notification {

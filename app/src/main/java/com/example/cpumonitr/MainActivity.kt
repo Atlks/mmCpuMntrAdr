@@ -14,6 +14,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.example.cpumonitr.databinding.ActivityMainBinding
 import com.example.cpumonitr.service.MonitorService
+import com.example.cpumonitr.util.OverlayMonitor
 import com.example.cpumonitr.util.SystemMonitor
 
 class MainActivity : AppCompatActivity() {
@@ -42,6 +43,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnBattery.setOnClickListener {
             openBatterySettings()
         }
+
+        binding.btnOverlay.setOnClickListener {
+            val newVal = !MonitorService.isStatusBarEnabled(this)
+            MonitorService.setOverlay(this, newVal)
+            if (newVal && !OverlayMonitor.hasPermission(this)) {
+                OverlayMonitor.requestPermission(this)
+            }
+            binding.btnOverlay.postDelayed({ updateStatus() }, 300)
+        }
     }
 
     override fun onResume() {
@@ -57,6 +67,9 @@ class MainActivity : AppCompatActivity() {
             else ContextCompat.getColor(this, android.R.color.holo_red_dark)
         )
         binding.btnToggle.text = if (running) "Stop Monitor" else "Start Monitor"
+
+        val overlayOn = MonitorService.isStatusBarEnabled(this)
+        binding.btnOverlay.text = if (overlayOn) "Status Bar Display: ON" else "Status Bar Display: OFF"
 
         val cpu = SystemMonitor.getCpuUsage()
         val mem = SystemMonitor.getMemoryUsage(this)

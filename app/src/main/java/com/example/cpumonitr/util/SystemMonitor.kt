@@ -12,9 +12,7 @@ object SystemMonitor {
 
     fun getCpuUsage(): Float {
         return try {
-            val raf = RandomAccessFile("/proc/stat", "r")
-            val load = raf.readLines()
-            raf.close()
+            val load = java.io.File("/proc/stat").readLines()
             val cpuLine = load.firstOrNull { it.startsWith("cpu ") } ?: return 0f
             val fields = cpuLine.split("\\s+".toRegex()).toTypedArray()
 

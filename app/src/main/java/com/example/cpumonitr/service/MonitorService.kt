@@ -15,16 +15,47 @@ import androidx.core.app.NotificationCompat
 import com.example.cpumonitr.MainActivity
 import com.example.cpumonitr.R
 import com.example.cpumonitr.util.KeepAliveHelper
+import com.example.cpumonitr.util.OverlayMonitor
+import com.example.cpumonitr.util.StatusBarIconFactory
 import com.example.cpumonitr.util.SystemMonitor
 
 class MonitorService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "cpu_monitor_channel"
+        const val CHANNEL_ID = "cpu_monitor_channel_v2"
         const val NOTIFICATION_ID = 1001
+        const val PREFS = "monitor_prefs"
+        const val KEY_OVERLAY = "show_in_status_bar"
+        const val ACTION_SET_OVERLAY = "com.example.cpumonitr.SET_OVERLAY"
+        const val EXTRA_ENABLE = "enable"
         var isRunning = false
             private set
         var explicitStop = false
+
+        fun setOverlay(context: Context, enable: Boolean) {
+            setStatusBarEnabled(context, enable)
+            if (isRunning) {
+                val intent = Intent(context, MonitorService::class.java).apply {
+                    action = ACTION_SET_OVERLAY
+                    putExtra(EXTRA_ENABLE, enable)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+        }
+
+        fun isStatusBarEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_OVERLAY, true)
+        }
+
+        fun setStatusBarEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_OVERLAY, enabled).apply()
+        }
 
         fun start(context: Context) {
             explicitStop = false
@@ -46,6 +77,7 @@ class MonitorService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var overlay: OverlayMonitor? = null
     private val updateRunnable = object : Runnable {
         override fun run() {
             updateNotification()
@@ -56,11 +88,18 @@ class MonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        overlay = OverlayMonitor(this)
         isRunning = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildNotification("CPU: -- | MEM: --"))
+        if (intent?.action == ACTION_SET_OVERLAY) {
+            val en = intent.getBooleanExtra(EXTRA_ENABLE, true)
+            if (en) overlay?.show() else overlay?.hide()
+        } else if (isStatusBarEnabled(this)) {
+            overlay?.show()
+        }
         handler.removeCallbacks(updateRunnable)
         handler.postDelayed(updateRunnable, 0)
         startGuardService()
@@ -71,6 +110,7 @@ class MonitorService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        overlay?.hide()
         handler.removeCallbacks(updateRunnable)
         restartSelf()
     }
@@ -90,26 +130,44 @@ class MonitorService : Service() {
         val memTotalMB = memDetail.second / (1024 * 1024)
         val subText = "Used: ${memUsedMB}MB / ${memTotalMB}MB"
 
-        val notification = buildNotification(content, subText)
+        val notification = buildNotification(content, subText, "C$cpuStr M$memStr")
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIFICATION_ID, notification)
+        overlay?.update("CPU:$cpuStr  MEM:$memStr")
     }
 
-    private fun buildNotification(content: String, subText: String? = null): Notification {
+    private fun buildNotification(content: String, subText: String? = null, iconText: String = "--"): Notification {
         val intent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this, 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.app_name))
+        val smallIcon = try {
+            StatusBarIconFactory.create(this, iconText)
+        } catch (e: Exception) {
+            null
+        }
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        builder.setContentTitle(getString(R.string.app_name))
             .setContentText(content)
-            .setSmallIcon(R.drawable.ic_monitor)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(Notification.PRIORITY_MIN)
+            .setCategory(Notification.CATEGORY_SERVICE)
+
+        if (smallIcon != null) {
+            builder.setSmallIcon(smallIcon)
+        } else {
+            builder.setSmallIcon(R.drawable.ic_monitor)
+        }
 
         if (subText != null) {
             builder.setSubText(subText)
@@ -123,7 +181,7 @@ class MonitorService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "System Monitor",
-                NotificationManager.IMPORTANCE_MIN
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 setShowBadge(false)
                 enableLights(false)

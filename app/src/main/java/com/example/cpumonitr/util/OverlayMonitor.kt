@@ -62,13 +62,13 @@ class OverlayMonitor(private val context: Context) {
         if (showing) return
         wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val view = TextView(context).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(Color.BLACK)
             textSize = 11f
-            setBackgroundColor(0x99000000.toInt())
+            setBackgroundColor(0xE6FFFFFF.toInt())
             setPadding(10, 0, 10, 0)
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
-            setShadowLayer(2f, 0f, 1f, Color.BLACK)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         tv = view
 

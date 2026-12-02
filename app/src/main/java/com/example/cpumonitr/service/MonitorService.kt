@@ -211,10 +211,11 @@ class MonitorService : Service() {
     }
 
     private fun colorForMemory(mem: Float): Int {
+        val m = Math.round(mem)
         val argb = when {
-            mem < 33f -> 0xE6A5D6A7.toInt()   // 浅绿
-            mem <= 70f -> 0xE6FFE082.toInt()  // 浅黄
-            else -> 0xE6FF8A80.toInt()        // 浅红
+            m <= 33 -> 0xE6A5D6A7.toInt()   // 浅绿
+            m <= 70 -> 0xE6FFE082.toInt()   // 浅黄
+            else -> 0xE6FF8A80.toInt()      // 浅红
         }
         return argb
     }

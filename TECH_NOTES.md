@@ -39,25 +39,23 @@ $env:ANDROID_HOME = "...Android\Sdk"
 | `/sys/devices/system/cpu/online` | ✅ `0-7` | 在线核心范围 |
 | `/sys/.../cpuN/cpufreq/scaling_cur_freq` | ✅ | 当前频率(kHz) |
 | `/sys/.../cpuN/cpufreq/scaling_max_freq` | ❌ | 被禁 |
-| `/sys/.../cpuN/cpufreq/stats/time_in_state` | ✅ | **各频率档累计驻留时间(µs)** ← 采用 |
+| `/sys/.../cpuN/cpufreq/stats/time_in_state` | ✅ | 频率驻留时间(µs)，但 park 核不累加、口径为"频率活跃度"→ **不准** |
+| `/sys/.../cpuN/cpuidle/stateM/time` | ✅ | **各 idle 状态累计时间(µs)** ← 采用 |
 
-### 最终方案：per-core `time_in_state` 差值法
-`time_in_state` 每行 `频率 驻留时间`，是各频率档的累计时长。两次采样求差值：
+### 最终方案：`cpuidle` idle 时间法
+`time_in_state` 实测在满载时增量几乎为 0（核心 park 时不累加），且其比值是"频率活跃度"非利用率，导致读数偏低（15% vs CPU Bar 90%）。改用 `cpuidle/stateM/time` 直接量 idle：
 ```
-对每个在线核 c:
-    total   = Σ 各档驻留时间
-    minFreq = 最低频率档 → 其驻留时间 ≈ idle（核心空闲降频到最低档）
-    Δtotal_c = total - lastTotal[c]
-    Δidle_c  = minTime - lastIdle[c]
-usage = (ΣΔtotal - ΣΔidle) / ΣΔtotal * 100
+idle_c = Σ_M Δ(state_M.time)        // 该核所有 idle 状态时间增量
+busy_c = Δt - idle_c
+usage  = Σ busy_c / (Δt × N) × 100   // 与 CPU Bar 同口径
 ```
-- `lastCpuTotal / lastCpuIdle` 用 `HashMap<Int,Long>` 按核保存。
-- 在线核解析 `/sys/.../online`（支持 `0-7`、`0-3,5-7` 形式）。
-- 首次调用得到开机以来平均，2 秒后进入实时值。
-- 局限：低频忙碌会被计入 idle，故占用率略偏低；但能真实反映负载变化，远优于恒 0。
+- `lastIdle` 用 `HashMap<Int,Long>` 按核保存，`lastWallUs` 用 `System.nanoTime()/1000` 记墙上时间(µs)。
+- 首次只建基线返回 0，第二次起有效；采样周期 1s。
+- `busy<0` 钳到 0（多状态时间抖动保护）。
+- 详见 [`CPU_ALGORITHM.md`](CPU_ALGORITHM.md)。
 
 ### 验证
-真机 CPU 实时变化（88.9%→98.8%，因 adb/uiautomator 操作本身耗 CPU，空闲会回落），不再恒 0。
+真机：空闲 ~26%、6 进程满载 ~62%，量级与趋势与 CPU Bar 一致，不再恒 0/偏低。
 
 ### 踩坑
 - **`RandomAccessFile.readLines()` 不存在** → 改 `java.io.File(...).readLines()`。

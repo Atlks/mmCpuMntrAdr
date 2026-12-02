@@ -1,0 +1,116 @@
+package com.example.cpumonitr
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.example.cpumonitr.databinding.ActivityMainBinding
+import com.example.cpumonitr.service.MonitorService
+import com.example.cpumonitr.util.SystemMonitor
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        requestNotificationPermission()
+        requestIgnoreBatteryOptimization()
+
+        updateStatus()
+
+        binding.btnToggle.setOnClickListener {
+            if (MonitorService.isRunning) {
+                MonitorService.stop(this)
+            } else {
+                MonitorService.start(this)
+            }
+            binding.btnToggle.postDelayed({ updateStatus() }, 500)
+        }
+
+        binding.btnBattery.setOnClickListener {
+            openBatterySettings()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateStatus()
+    }
+
+    private fun updateStatus() {
+        val running = MonitorService.isRunning
+        binding.tvStatus.text = if (running) "Service Running" else "Service Stopped"
+        binding.tvStatus.setTextColor(
+            if (running) ContextCompat.getColor(this, android.R.color.holo_green_dark)
+            else ContextCompat.getColor(this, android.R.color.holo_red_dark)
+        )
+        binding.btnToggle.text = if (running) "Stop Monitor" else "Start Monitor"
+
+        val cpu = SystemMonitor.getCpuUsage()
+        val mem = SystemMonitor.getMemoryUsage(this)
+        val memDetail = SystemMonitor.getMemoryDetail(this)
+        binding.tvInfo.text = String.format(
+            "CPU: %.1f%%\nMemory: %.1f%%\nUsed: %d MB / %d MB",
+            cpu, mem,
+            memDetail.first / (1024 * 1024),
+            memDetail.second / (1024 * 1024)
+        )
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    100
+                )
+            }
+        }
+    }
+
+    private fun requestIgnoreBatteryOptimization() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    intent.data = Uri.parse("package:$packageName")
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    try {
+                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        startActivity(intent)
+                    } catch (ex: Exception) {
+                        // fallback silently
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openBatterySettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                startActivity(intent)
+            } catch (e: Exception) {
+                // no-op
+            }
+        }
+    }
+}

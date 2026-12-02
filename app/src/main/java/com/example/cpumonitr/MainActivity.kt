@@ -25,6 +25,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQ_PROJECTION = 2001
+        private const val PREFS = "monitor_prefs"
+        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +76,21 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
             }
         }
+
+        val sw = resources.displayMetrics.widthPixels
+        binding.seekMove.max = sw
+        val savedX = getSharedPreferences("overlay_prefs", Context.MODE_PRIVATE).getInt("overlay_x", sw / 2)
+        binding.seekMove.progress = savedX.coerceIn(0, sw)
+        binding.seekMove.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, value: Int, fromUser: Boolean) {
+                if (fromUser) MonitorService.setOverlayX(this@MainActivity, value)
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        binding.btnMoveLeft.setOnClickListener { MonitorService.moveOverlay(this, -60) }
+        binding.btnMoveRight.setOnClickListener { MonitorService.moveOverlay(this, 60) }
     }
 
     @Deprecated("Deprecated in Java")

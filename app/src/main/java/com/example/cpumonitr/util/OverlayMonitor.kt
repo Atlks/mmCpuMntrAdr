@@ -113,8 +113,16 @@ class OverlayMonitor(private val context: Context) {
     }
 
     private fun centerHorizontally() {
-        val sw = context.resources.displayMetrics.widthPixels
-        val x = (sw - measureTextWidth()) / 2
+        val dm = context.resources.displayMetrics
+        val sw = dm.widthPixels
+        val tw = measureTextWidth()
+        val margin = (10 * dm.density).toInt()
+        val holeHalf = (45 * dm.density).toInt()
+        var x = sw / 2 + holeHalf
+        if (x + tw > sw - margin) {
+            x = sw / 2 - holeHalf - tw
+        }
+        if (x < margin) x = margin
         moveTo(x, save = false)
     }
 
@@ -126,6 +134,25 @@ class OverlayMonitor(private val context: Context) {
         } catch (e: Exception) {
         }
         if (save) prefs.edit().putInt(KEY_X, x).apply()
+    }
+
+    fun moveBy(dx: Int) {
+        val p = lp ?: return
+        val sw = context.resources.displayMetrics.widthPixels
+        val tw = measureTextWidth()
+        var nx = p.x + dx
+        if (nx < 0) nx = 0
+        if (nx + tw > sw) nx = sw - tw
+        moveTo(nx, save = true)
+    }
+
+    fun setXPos(x: Int) {
+        val sw = context.resources.displayMetrics.widthPixels
+        val tw = measureTextWidth()
+        var nx = x
+        if (nx < 0) nx = 0
+        if (nx + tw > sw) nx = sw - tw
+        moveTo(nx, save = true)
     }
 
     private fun setupDrag(view: View, params: WindowManager.LayoutParams) {

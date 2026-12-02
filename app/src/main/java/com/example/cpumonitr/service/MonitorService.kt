@@ -41,9 +41,37 @@ class MonitorService : Service() {
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_EX_LEFT = "ex_left"
         const val EXTRA_EX_RIGHT = "ex_right"
+        const val ACTION_MOVE_OVERLAY = "com.example.cpumonitr.MOVE_OVERLAY"
+        const val EXTRA_DX = "dx"
+        const val ACTION_SET_OVERLAY_X = "com.example.cpumonitr.SET_OVERLAY_X"
+        const val EXTRA_X = "x"
         var isRunning = false
             private set
         var explicitStop = false
+
+        fun setOverlayX(context: Context, x: Int) {
+            val intent = Intent(context, MonitorService::class.java).apply {
+                action = ACTION_SET_OVERLAY_X
+                putExtra(EXTRA_X, x)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun moveOverlay(context: Context, dx: Int) {
+            val intent = Intent(context, MonitorService::class.java).apply {
+                action = ACTION_MOVE_OVERLAY
+                putExtra(EXTRA_DX, dx)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
 
         fun autoPosition(context: Context, resultCode: Int, data: Intent, exLeft: Int, exRight: Int) {
             val intent = Intent(context, MonitorService::class.java).apply {
@@ -135,6 +163,14 @@ class MonitorService : Service() {
             if (data != null) {
                 Thread { captureAndPosition(code, data, exL, exR) }.start()
             }
+        } else if (intent?.action == ACTION_MOVE_OVERLAY) {
+            if (!isStatusBarEnabled(this)) overlay?.show()
+            val dx = intent.getIntExtra(EXTRA_DX, 0)
+            overlay?.moveBy(dx)
+        } else if (intent?.action == ACTION_SET_OVERLAY_X) {
+            if (!isStatusBarEnabled(this)) overlay?.show()
+            val x = intent.getIntExtra(EXTRA_X, 0)
+            overlay?.setXPos(x)
         } else if (isStatusBarEnabled(this)) {
             overlay?.show()
         }

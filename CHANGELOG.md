@@ -16,7 +16,7 @@
 - **Keep Screen On 开关**：本 App 界面可见时保持亮屏（`FLAG_KEEP_SCREEN_ON`）。
 - **多层保活**：前台服务 + 双服务互保(Monitor↔Guard) + `START_STICKY` + AlarmManager 60s 心跳 + 开机自启(含厂商 QUICKBOOT) + 电池优化白名单引导；`explicitStop` 标志保证用户主动停止后不自启。
 - **应用图标**：蓝底(`#1565C0`) + 白色 `CM` 自适应图标（`mipmap-anydpi-v26` + 低版本 vector fallback）。
-- **文档**：`README.md`（项目总览）、`LICENSE`（MIT）、`ARCHITECTURE.md`（架构说明）、`TECH_NOTES.md`（技术实现总结）、`CPU_ALGORITHM.md`（CPU 采集算法专文）、`CHANGELOG.md`（变更日志）。
+- **文档**：`README.md`（项目总览）、`LICENSE`（MIT）、`AGENTS.md`（AI 编码助手项目上下文）、`ARCHITECTURE.md`（架构说明）、`TECH_NOTES.md`（技术实现总结）、`CPU_ALGORITHM.md`（CPU 采集算法专文）、`CHANGELOG.md`（变更日志）。
 
 ### Fixed
 - **CPU 恒为 0%**：MIUI/Android SELinux 禁止普通 App 读 `/proc/stat`（异常被吞导致恒 0）。
@@ -25,6 +25,7 @@
 - **构建失败 - ViewBinding**：补 `buildFeatures { viewBinding = true }`。
 - **构建失败 - readLines**：`RandomAccessFile` 无 `readLines()`，改用 `File.readLines()`。
 - **构建失败 - Int 溢出**：`0x99000000` 加 `.toInt()`。
+- **内存变色档位边界不符**：原用浮点 `mem < 33f` 判断，导致显示 `33%`（实为 33.4）落进黄档。改为按四舍五入整数判断（≤33 绿、34~70 黄、>70 红），显示值与颜色一致。
 
 ### Changed
 - 状态栏 overlay 文本由 `CPU:x% MEM:y%` 精简为 `Cx% My%`，减少占用空间。

@@ -79,9 +79,11 @@ class OverlayMonitor(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val sh = statusBarHeight()
+        val vMargin = (sh * 0.18).toInt()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
-            statusBarHeight(),
+            sh - 2 * vMargin,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -89,7 +91,7 @@ class OverlayMonitor(private val context: Context) {
             PixelFormat.TRANSLUCENT
         )
         params.gravity = Gravity.TOP or Gravity.START
-        params.y = 0
+        params.y = vMargin
         params.x = prefs.getInt(KEY_X, -1)
         lp = params
 
@@ -183,10 +185,11 @@ class OverlayMonitor(private val context: Context) {
         }
     }
 
-    fun update(text: String) {
+    fun update(text: String, bgColor: Int = 0x99000000.toInt()) {
         val v = tv ?: return
         v.post {
             v.text = text
+            v.setBackgroundColor(bgColor)
             if (prefs.getInt(KEY_X, -1) < 0) centerHorizontally()
         }
     }

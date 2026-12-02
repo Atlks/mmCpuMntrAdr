@@ -207,7 +207,16 @@ class MonitorService : Service() {
         val notification = buildNotification(content, subText, "C$cpuStr M$memStr")
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIFICATION_ID, notification)
-        overlay?.update("C$cpuStr M$memStr")
+        overlay?.update("C$cpuStr M$memStr", colorForMemory(memUsage))
+    }
+
+    private fun colorForMemory(mem: Float): Int {
+        val argb = when {
+            mem < 33f -> 0xCC2E7D32.toInt()   // 绿
+            mem <= 70f -> 0xCCF9A825.toInt()  // 黄
+            else -> 0xCCD32F2F.toInt()        // 红
+        }
+        return argb
     }
 
     private fun buildNotification(content: String, subText: String? = null, iconText: String = "--"): Notification {

@@ -7,8 +7,8 @@ import java.io.File
 
 object SystemMonitor {
 
-    private val lastCpuTotal = HashMap<Int, Long>()
-    private val lastCpuIdle = HashMap<Int, Long>()
+    private val lastIdle = HashMap<Int, Long>()
+    private var lastWallUs = 0L
 
     private fun onlineCores(): List<Int> {
         val res = ArrayList<Int>()
@@ -30,32 +30,29 @@ object SystemMonitor {
 
     fun getCpuUsage(): Float {
         return try {
-            var dTotal = 0L
-            var dIdle = 0L
-            for (c in onlineCores()) {
-                val f = File("/sys/devices/system/cpu/cpu$c/cpufreq/stats/time_in_state")
-                if (!f.exists()) continue
-                var total = 0L
-                var minFreq = Long.MAX_VALUE
-                var minTime = 0L
-                for (line in f.readLines()) {
-                    val p = line.trim().split(Regex("\\s+"))
-                    if (p.size < 2) continue
-                    val freq = p[0].toLong()
-                    val t = p[1].toLong()
-                    total += t
-                    if (freq < minFreq) {
-                        minFreq = freq
-                        minTime = t
+            val nowUs = System.nanoTime() / 1000L
+            val cores = onlineCores()
+            var idleSum = 0L
+            for (c in cores) {
+                var idleC = 0L
+                for (s in 0..7) {
+                    val f = File("/sys/devices/system/cpu/cpu$c/cpuidle/state$s/time")
+                    if (f.exists()) {
+                        idleC += f.readText().trim().toLongOrNull() ?: 0L
                     }
                 }
-                dTotal += total - (lastCpuTotal[c] ?: 0L)
-                dIdle += minTime - (lastCpuIdle[c] ?: 0L)
-                lastCpuTotal[c] = total
-                lastCpuIdle[c] = minTime
+                val prev = lastIdle[c]
+                if (prev != null) idleSum += idleC - prev
+                lastIdle[c] = idleC
             }
-            if (dTotal <= 0L) 0f
-            else ((dTotal - dIdle).toFloat() / dTotal.toFloat()) * 100f
+            val wall = if (lastWallUs == 0L) 0L else nowUs - lastWallUs
+            lastWallUs = nowUs
+            if (wall <= 0L || cores.isEmpty()) return 0f
+            val capacity = wall * cores.size
+            var busy = capacity - idleSum
+            if (busy < 0) busy = 0
+            val usage = busy.toFloat() / capacity.toFloat() * 100f
+            usage.coerceIn(0f, 100f)
         } catch (e: Exception) {
             0f
         }

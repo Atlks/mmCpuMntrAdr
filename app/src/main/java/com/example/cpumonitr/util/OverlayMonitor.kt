@@ -80,7 +80,7 @@ class OverlayMonitor(private val context: Context) {
         }
 
         val sh = statusBarHeight()
-        val vMargin = (sh * 0.18).toInt()
+        val vMargin = (sh * 0.23).toInt()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             sh - 2 * vMargin,

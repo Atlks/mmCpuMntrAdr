@@ -16,7 +16,7 @@
 - **Keep Screen On 开关**：本 App 界面可见时保持亮屏（`FLAG_KEEP_SCREEN_ON`）。
 - **多层保活**：前台服务 + 双服务互保(Monitor↔Guard) + `START_STICKY` + AlarmManager 60s 心跳 + 开机自启(含厂商 QUICKBOOT) + 电池优化白名单引导；`explicitStop` 标志保证用户主动停止后不自启。
 - **应用图标**：蓝底(`#1565C0`) + 白色 `CM` 自适应图标（`mipmap-anydpi-v26` + 低版本 vector fallback）。
-- **文档**：`ARCHITECTURE.md`（架构说明）、`TECH_NOTES.md`（技术实现总结）、`CPU_ALGORITHM.md`（CPU 采集算法专文）。
+- **文档**：`README.md`（项目总览）、`LICENSE`（MIT）、`ARCHITECTURE.md`（架构说明）、`TECH_NOTES.md`（技术实现总结）、`CPU_ALGORITHM.md`（CPU 采集算法专文）、`CHANGELOG.md`（变更日志）。
 
 ### Fixed
 - **CPU 恒为 0%**：MIUI/Android SELinux 禁止普通 App 读 `/proc/stat`（异常被吞导致恒 0）。
@@ -30,6 +30,9 @@
 - 状态栏 overlay 文本由 `CPU:x% MEM:y%` 精简为 `Cx% My%`，减少占用空间。
 - overlay 贴片高度收缩（窗口比状态栏上下各留 ~18%、垂直居中），不再占满整条状态栏。
 - overlay 配色由"深底白字"改为"浅底黑字"（避免深红底黑字看不清，并提升黄/绿档对比度）。
+- 采样周期由 2s 缩短为 1s（读数更跟手，额外耗电约 1~2%/小时，可忽略）。
+- overlay 贴片高度再降约 15%（上下留白 18%→23%）。
+- 左右移动按钮幅度由 ±60px 减为 ±30px（微调更精细）。
 
 ### 运行环境
 - minSdk 24 / target & compile 34；AGP 8.2 + Gradle 8.9 + JDK 21 + Kotlin 1.9.20。

@@ -137,7 +137,7 @@ class MonitorService : Service() {
     private val updateRunnable = object : Runnable {
         override fun run() {
             updateNotification()
-            handler.postDelayed(this, 2000)
+            handler.postDelayed(this, 1000)
         }
     }
 

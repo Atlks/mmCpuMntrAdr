@@ -89,8 +89,8 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
             override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
         })
-        binding.btnMoveLeft.setOnClickListener { MonitorService.moveOverlay(this, -60) }
-        binding.btnMoveRight.setOnClickListener { MonitorService.moveOverlay(this, 60) }
+        binding.btnMoveLeft.setOnClickListener { MonitorService.moveOverlay(this, -30) }
+        binding.btnMoveRight.setOnClickListener { MonitorService.moveOverlay(this, 30) }
     }
 
     @Deprecated("Deprecated in Java")
